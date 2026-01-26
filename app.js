@@ -184,6 +184,8 @@ function loadBank(id) {
 // --- Quiz Logic ---
 let currentIndex = 0;
 let answered = false;
+let isMulti = false;
+let selectedOptions = [];
 
 function startQuiz() {
     setupView.style.display = 'none';
@@ -223,6 +225,7 @@ function renderCard() {
 
     document.getElementById('answer-area').style.display = 'none';
     document.getElementById('ai-section').style.display = 'none';
+    document.getElementById('submit-area').style.display = 'none';
 
     btnStar.className = fileStore.starred.includes(q.originalIndex) ? 'btn-star active' : 'btn-star';
     btnStar.textContent = fileStore.starred.includes(q.originalIndex) ? '★' : '☆';
@@ -237,6 +240,15 @@ function renderCard() {
     document.getElementById('q-text').textContent = findField(['题干']) || '无内容';
     document.getElementById('q-answer').textContent = findField(['答案']) || '未设置';
 
+    const typeText = document.getElementById('q-type').textContent;
+    isMulti = typeText.includes('多选') || typeText.includes('多项');
+    selectedOptions = [];
+
+    if (isMulti) {
+        document.getElementById('submit-area').style.display = 'block';
+        document.getElementById('btn-submit').onclick = () => submitMulti();
+    }
+
     const optionsList = document.getElementById('q-options');
     optionsList.innerHTML = '';
     const optionsRaw = String(findField(['选项']) || '');
@@ -249,6 +261,8 @@ function renderCard() {
     options.forEach(opt => {
         const li = document.createElement('li');
         li.textContent = opt.trim();
+        const char = opt.trim().charAt(0).toUpperCase();
+        li.dataset.char = char;
         li.onclick = () => handleOptionClick(li, opt.trim());
         optionsList.appendChild(li);
     });
@@ -264,16 +278,30 @@ function renderCard() {
 function handleOptionClick(li, optText) {
     if (answered) return;
 
+    const char = li.dataset.char;
+
+    if (isMulti) {
+        // 多选模式：切换选中状态
+        if (selectedOptions.includes(char)) {
+            selectedOptions = selectedOptions.filter(c => c !== char);
+            li.classList.remove('selected');
+        } else {
+            selectedOptions.push(char);
+            li.classList.add('selected');
+        }
+        return;
+    }
+
+    // 单选模式：原逻辑
     const q = displayData[currentIndex];
     const correctAns = String(q['答案']).trim().toUpperCase();
-    const selectedChar = optText.charAt(0).toUpperCase();
 
     answered = true;
     const fileStore = getFileStore(currentBankID);
     const resultStatus = document.getElementById('result-status');
     const answerArea = document.getElementById('answer-area');
 
-    if (selectedChar === correctAns) {
+    if (char === correctAns) {
         li.classList.add('selected-correct');
         resultStatus.textContent = '✅ 回答正确！';
         resultStatus.className = 'result-banner result-correct';
@@ -287,6 +315,64 @@ function handleOptionClick(li, optText) {
         }
     }
 
+    showPostAnswerUI(fileStore, q);
+}
+
+function submitMulti() {
+    if (answered || selectedOptions.length === 0) return;
+
+    answered = true;
+    document.getElementById('submit-area').style.display = 'none';
+
+    const q = displayData[currentIndex];
+    const rawAnswer = String(q['答案']).trim().toUpperCase();
+    // 提取答案中的字母，并排序
+    const correctChars = rawAnswer.match(/[A-Z]/g)?.sort().join('') || '';
+    const selectedChars = selectedOptions.sort().join('');
+
+    const fileStore = getFileStore(currentBankID);
+    const resultStatus = document.getElementById('result-status');
+    const optionsList = document.getElementById('q-options');
+
+    if (selectedChars === correctChars) {
+        resultStatus.textContent = '✅ 回答正确！';
+        resultStatus.className = 'result-banner result-correct';
+        // 标记所有选中的为正确
+        Array.from(optionsList.children).forEach(li => {
+            if (selectedOptions.includes(li.dataset.char)) {
+                li.classList.remove('selected');
+                li.classList.add('selected-correct');
+            }
+        });
+    } else {
+        resultStatus.textContent = '❌ 回答错误';
+        resultStatus.className = 'result-banner result-wrong';
+        // 标记选错的
+        Array.from(optionsList.children).forEach(li => {
+            const char = li.dataset.char;
+            if (selectedOptions.includes(char)) {
+                li.classList.remove('selected');
+                if (correctChars.includes(char)) {
+                    li.classList.add('selected-correct');
+                } else {
+                    li.classList.add('selected-wrong');
+                }
+            } else if (correctChars.includes(char)) {
+                // 漏选的也稍微提示一下？这里保持简单，只标红选错的
+            }
+        });
+
+        if (!fileStore.mistakes.includes(q.originalIndex)) {
+            fileStore.mistakes.push(q.originalIndex);
+            saveFileStore(currentBankID, fileStore);
+        }
+    }
+
+    showPostAnswerUI(fileStore, q);
+}
+
+function showPostAnswerUI(fileStore, q) {
+    const answerArea = document.getElementById('answer-area');
     answerArea.style.display = 'block';
     const existingAnalysis = fileStore.analyses[q.originalIndex];
     if (!existingAnalysis && !document.querySelector('.analyze-trigger')) {
