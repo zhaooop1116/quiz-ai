@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>QuizAI - 题库深度解析助手</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Google Fonts -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&family=Noto+Sans+SC:wght@300;400;700&display=swap"
+        rel="stylesheet">
+    <!-- SheetJS & Marked -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+
+<body>
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
+    <main class="app-container">
+        <!-- 启动页 / 配置页 -->
+        <section id="setup-view" class="view glass">
+            <header>
+                <h1>QuizAI</h1>
+                <p>深度解析 • 快速记忆 • 考点区分</p>
+            </header>
+
+            <div class="input-group">
+                <label for="api-key">Gemini API Key</label>
+                <input type="text" id="api-key" placeholder="在此输入你的 API Key...">
+                <p class="hint">密钥仅保存在本地浏览器中，查看明文更方便。</p>
+            </div>
+
+            <div class="library-section" id="library-section">
+                <h3>我的题库库</h3>
+                <div class="library-tags" id="library-tags">
+                    <!-- 题库标签动态生成 -->
+                </div>
+            </div>
+
+            <div class="upload-area" id="drop-zone">
+                <input type="file" id="file-input" accept=".xlsx, .xls" hidden>
+                <div class="upload-content">
+                    <span class="icon">📄</span>
+                    <p>上传 Excel 题库文件</p>
+                    <small>必须包含：题型、题干、选项、答案</small>
+                </div>
+                <button class="btn btn-primary">选择文件</button>
+            </div>
+        </section>
+
+        <!-- 学习页 (单题卡片) -->
+        <section id="quiz-view" class="view" style="display: none;">
+            <div class="top-bar">
+                <button class="btn btn-icon" id="btn-back">⬅️</button>
+                <div class="progress-wrap">
+                    <div class="progress-bar">
+                        <div id="progress-fill"></div>
+                    </div>
+                    <span id="progress-text">0/0</span>
+                </div>
+                <div class="toggle-wrap">
+                    <label class="switch">
+                        <input type="checkbox" id="toggle-mistakes">
+                        <span class="slider"></span>
+                    </label>
+                    <span class="toggle-label">仅看错题</span>
+                </div>
+            </div>
+
+            <div class="quiz-card-container">
+                <button class="btn-star" id="btn-star">☆</button>
+                <div id="quiz-card" class="quiz-card glass">
+                    <div class="card-type" id="q-type">题型</div>
+                    <div class="card-content">
+                        <h2 id="q-text">正在加载题目...</h2>
+                        <ul class="options-list" id="q-options">
+                            <!-- 选项动态生成 -->
+                        </ul>
+                        <div id="answer-area" class="answer-section" style="display: none;">
+                            <div class="result-banner" id="result-status"></div>
+                            <span class="label">正确答案：</span>
+                            <span class="answer-val" id="q-answer">A</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ai-section glass" id="ai-section" style="display: none;">
+                <div class="ai-header">
+                    <span>✨ AI 深度解析</span>
+                </div>
+                <div id="ai-content" class="markdown-body">
+                    正在生成精简解析...
+                </div>
+            </div>
+
+            <nav class="quiz-nav">
+                <button class="btn btn-nav" id="btn-prev">上一题</button>
+                <button class="btn btn-nav btn-primary" id="btn-next">下一题</button>
+            </nav>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
