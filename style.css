@@ -212,7 +212,9 @@ input[type="password"]:focus {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 20px;
+    margin-bottom: 30px;
+    /* 增加间距 */
+    gap: 10px;
 }
 
 .progress-wrap {
@@ -376,11 +378,11 @@ input:checked+.slider:before {
 /* Star Button */
 .btn-star {
     position: absolute;
-    top: 15px;
+    top: 10px;
     right: 15px;
     background: none;
     border: none;
-    font-size: 1.5rem;
+    font-size: 1.6rem;
     color: var(--text-dim);
     cursor: pointer;
     z-index: 10;
