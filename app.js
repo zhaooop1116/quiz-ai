@@ -118,7 +118,7 @@ function deleteBank(id) {
 
 // --- Persistence per Bank ---
 const getFileStore = (id) => {
-    return JSON.parse(localStorage.getItem(`QUIZ_STORE_${id}`)) || { mistakes: [], starred: [], analyses: {} };
+    return JSON.parse(localStorage.getItem(`QUIZ_STORE_${id}`)) || { mistakes: [], starred: [], analyses: {}, lastIndex: 0, corrects: [] };
 };
 const saveFileStore = (id, store) => {
     localStorage.setItem(`QUIZ_STORE_${id}`, JSON.stringify(store));
@@ -191,10 +191,10 @@ function startQuiz() {
     setupView.style.display = 'none';
     quizView.style.display = 'block';
     toggleMistakes.checked = false;
-    filterData();
+    filterData(true); // 传入 true 表示初次加载，需要恢复进度
 }
 
-function filterData() {
+function filterData(isInitialLoad = false) {
     const onlyMistakes = toggleMistakes.checked;
     const fileStore = getFileStore(currentBankID);
 
@@ -214,12 +214,20 @@ function filterData() {
         displayData = [...allQuizData];
     }
 
-    currentIndex = 0;
+    if (isInitialLoad && !onlyMistakes) {
+        // 读取保存的进度
+        currentIndex = Math.min(fileStore.lastIndex || 0, displayData.length - 1);
+        if (currentIndex < 0) currentIndex = 0;
+    } else {
+        currentIndex = 0;
+    }
     renderCard();
 }
 
 function renderCard() {
     const q = displayData[currentIndex];
+    if (!q) return;
+
     const fileStore = getFileStore(currentBankID);
     answered = false;
 
@@ -227,8 +235,10 @@ function renderCard() {
     document.getElementById('ai-section').style.display = 'none';
     document.getElementById('submit-area').style.display = 'none';
 
-    btnStar.className = fileStore.starred.includes(q.originalIndex) ? 'btn-star active' : 'btn-star';
-    btnStar.textContent = fileStore.starred.includes(q.originalIndex) ? '★' : '☆';
+    if (btnStar) {
+        btnStar.className = fileStore.starred.includes(q.originalIndex) ? 'btn-star active' : 'btn-star';
+        btnStar.textContent = fileStore.starred.includes(q.originalIndex) ? '★' : '☆';
+    }
 
     const findField = (prefixes) => {
         const keys = Object.keys(q);
@@ -245,34 +255,44 @@ function renderCard() {
     selectedOptions = [];
 
     if (isMulti) {
-        document.getElementById('submit-area').style.display = 'block';
-        document.getElementById('btn-submit').onclick = () => submitMulti();
+        const submitArea = document.getElementById('submit-area');
+        if (submitArea) submitArea.style.display = 'block';
+        const btnSubmit = document.getElementById('btn-submit');
+        if (btnSubmit) btnSubmit.onclick = () => submitMulti();
     }
 
     const optionsList = document.getElementById('q-options');
-    optionsList.innerHTML = '';
-    const optionsRaw = String(findField(['选项']) || '');
-    let options = optionsRaw.split(/\r?\n|;|；|\|/).filter(opt => opt.trim() !== '');
-    if (options.length <= 1 && optionsRaw.length > 5) {
-        const autoSplit = optionsRaw.split(/(?=[A-D][\.、\-\s：:\|])/).filter(opt => opt.trim());
-        if (autoSplit.length > 1) options = autoSplit;
-    }
+    if (optionsList) {
+        optionsList.innerHTML = '';
+        const optionsRaw = String(findField(['选项']) || '');
+        let options = optionsRaw.split(/\r?\n|;|；|\|/).filter(opt => opt.trim() !== '');
+        if (options.length <= 1 && optionsRaw.length > 5) {
+            const autoSplit = optionsRaw.split(/(?=[A-D][\.、\-\s：:\|])/).filter(opt => opt.trim());
+            if (autoSplit.length > 1) options = autoSplit;
+        }
 
-    options.forEach(opt => {
-        const li = document.createElement('li');
-        li.textContent = opt.trim();
-        const char = opt.trim().charAt(0).toUpperCase();
-        li.dataset.char = char;
-        li.onclick = () => handleOptionClick(li, opt.trim());
-        optionsList.appendChild(li);
-    });
+        options.forEach(opt => {
+            const li = document.createElement('li');
+            li.textContent = opt.trim();
+            const char = opt.trim().charAt(0).toUpperCase();
+            li.dataset.char = char;
+            li.onclick = () => handleOptionClick(li, opt.trim());
+            optionsList.appendChild(li);
+        });
+    }
 
     const existingAnalysis = fileStore.analyses[q.originalIndex];
     if (existingAnalysis) showResultDirectly(existingAnalysis);
 
     const progress = ((currentIndex + 1) / displayData.length) * 100;
-    progressFill.style.width = `${progress}%`;
-    progressText.textContent = `${currentIndex + 1} / ${displayData.length}`;
+    if (progressFill) progressFill.style.width = `${progress}%`;
+    if (progressText) progressText.textContent = `${currentIndex + 1} / ${displayData.length}`;
+
+    // 自动保存进度
+    if (!toggleMistakes.checked) {
+        fileStore.lastIndex = currentIndex;
+        saveFileStore(currentBankID, fileStore);
+    }
 }
 
 function handleOptionClick(li, optText) {
@@ -292,29 +312,32 @@ function handleOptionClick(li, optText) {
         return;
     }
 
-    // 单选模式：原逻辑
+    // 单选模式
     const q = displayData[currentIndex];
     const correctAns = String(q['答案']).trim().toUpperCase();
 
     answered = true;
     const fileStore = getFileStore(currentBankID);
     const resultStatus = document.getElementById('result-status');
-    const answerArea = document.getElementById('answer-area');
 
     if (char === correctAns) {
         li.classList.add('selected-correct');
         resultStatus.textContent = '✅ 回答正确！';
         resultStatus.className = 'result-banner result-correct';
+        if (!fileStore.corrects.includes(q.originalIndex)) {
+            fileStore.corrects.push(q.originalIndex);
+        }
+        fileStore.mistakes = fileStore.mistakes.filter(idx => idx !== q.originalIndex);
     } else {
         li.classList.add('selected-wrong');
         resultStatus.textContent = '❌ 回答错误';
         resultStatus.className = 'result-banner result-wrong';
         if (!fileStore.mistakes.includes(q.originalIndex)) {
             fileStore.mistakes.push(q.originalIndex);
-            saveFileStore(currentBankID, fileStore);
         }
+        fileStore.corrects = fileStore.corrects.filter(idx => idx !== q.originalIndex);
     }
-
+    saveFileStore(currentBankID, fileStore);
     showPostAnswerUI(fileStore, q);
 }
 
@@ -322,11 +345,11 @@ function submitMulti() {
     if (answered || selectedOptions.length === 0) return;
 
     answered = true;
-    document.getElementById('submit-area').style.display = 'none';
+    const submitArea = document.getElementById('submit-area');
+    if (submitArea) submitArea.style.display = 'none';
 
     const q = displayData[currentIndex];
     const rawAnswer = String(q['答案']).trim().toUpperCase();
-    // 提取答案中的字母，并排序
     const correctChars = rawAnswer.match(/[A-Z]/g)?.sort().join('') || '';
     const selectedChars = selectedOptions.sort().join('');
 
@@ -337,8 +360,12 @@ function submitMulti() {
     if (selectedChars === correctChars) {
         resultStatus.textContent = '✅ 回答正确！';
         resultStatus.className = 'result-banner result-correct';
-        // 标记所有选中的为正确
-        Array.from(optionsList.children).forEach(li => {
+        if (!fileStore.corrects.includes(q.originalIndex)) {
+            fileStore.corrects.push(q.originalIndex);
+        }
+        fileStore.mistakes = fileStore.mistakes.filter(idx => idx !== q.originalIndex);
+
+        Array.from(optionsList?.children || []).forEach(li => {
             if (selectedOptions.includes(li.dataset.char)) {
                 li.classList.remove('selected');
                 li.classList.add('selected-correct');
@@ -347,8 +374,7 @@ function submitMulti() {
     } else {
         resultStatus.textContent = '❌ 回答错误';
         resultStatus.className = 'result-banner result-wrong';
-        // 标记选错的
-        Array.from(optionsList.children).forEach(li => {
+        Array.from(optionsList?.children || []).forEach(li => {
             const char = li.dataset.char;
             if (selectedOptions.includes(char)) {
                 li.classList.remove('selected');
@@ -357,41 +383,43 @@ function submitMulti() {
                 } else {
                     li.classList.add('selected-wrong');
                 }
-            } else if (correctChars.includes(char)) {
-                // 漏选的也稍微提示一下？这里保持简单，只标红选错的
             }
         });
 
         if (!fileStore.mistakes.includes(q.originalIndex)) {
             fileStore.mistakes.push(q.originalIndex);
-            saveFileStore(currentBankID, fileStore);
         }
+        fileStore.corrects = fileStore.corrects.filter(idx => idx !== q.originalIndex);
     }
-
+    saveFileStore(currentBankID, fileStore);
     showPostAnswerUI(fileStore, q);
 }
 
 function showPostAnswerUI(fileStore, q) {
     const answerArea = document.getElementById('answer-area');
-    answerArea.style.display = 'block';
-    const existingAnalysis = fileStore.analyses[q.originalIndex];
-    if (!existingAnalysis && !document.querySelector('.analyze-trigger')) {
-        const btn = document.createElement('button');
-        btn.className = 'btn btn-primary analyze-trigger';
-        btn.textContent = '获取 AI 解析';
-        btn.onclick = () => triggerAIAnalysis();
-        answerArea.appendChild(btn);
-    } else if (existingAnalysis) {
-        showResultDirectly(existingAnalysis);
+    if (answerArea) {
+        answerArea.style.display = 'block';
+        const existingAnalysis = fileStore.analyses[q.originalIndex];
+        if (!existingAnalysis && !document.querySelector('.analyze-trigger')) {
+            const btn = document.createElement('button');
+            btn.className = 'btn btn-primary analyze-trigger';
+            btn.textContent = '获取 AI 解析';
+            btn.onclick = () => triggerAIAnalysis();
+            answerArea.appendChild(btn);
+        } else if (existingAnalysis) {
+            showResultDirectly(existingAnalysis);
+        }
     }
 }
 
 function showResultDirectly(analysisText) {
     const answerArea = document.getElementById('answer-area');
     const aiSection = document.getElementById('ai-section');
-    answerArea.style.display = 'block';
-    aiSection.style.display = 'block';
-    aiContent.innerHTML = marked.parse(analysisText);
+    if (answerArea) answerArea.style.display = 'block';
+    if (aiSection) {
+        aiSection.style.display = 'block';
+        aiContent.innerHTML = marked.parse(analysisText);
+    }
     const trigger = document.querySelector('.analyze-trigger');
     if (trigger) trigger.remove();
 }
@@ -460,4 +488,71 @@ Markdown格式：1.逻辑(一句话) 2.记忆(口诀) 3.区分(1点)。`;
         triggerBtn.disabled = false;
         triggerBtn.textContent = '重试分析';
     }
+}
+
+// --- Overview Modal Logic ---
+const overviewOverlay = document.getElementById('overview-overlay');
+const btnOverview = document.getElementById('btn-overview');
+const btnCloseOverview = document.getElementById('btn-close-overview');
+const overviewGrid = document.getElementById('overview-grid');
+
+if (btnOverview) {
+    btnOverview.addEventListener('click', () => {
+        if (!currentBankID) return alert('请先载入题库');
+        renderOverview();
+        if (overviewOverlay) overviewOverlay.style.display = 'flex';
+    });
+}
+
+if (btnCloseOverview) {
+    btnCloseOverview.addEventListener('click', () => {
+        if (overviewOverlay) overviewOverlay.style.display = 'none';
+    });
+}
+
+if (overviewOverlay) {
+    overviewOverlay.addEventListener('click', (e) => {
+        if (e.target === overviewOverlay) overviewOverlay.style.display = 'none';
+    });
+}
+
+function renderOverview() {
+    if (!overviewGrid) return;
+    overviewGrid.innerHTML = '';
+    const fileStore = getFileStore(currentBankID);
+
+    allQuizData.forEach((q, idx) => {
+        const item = document.createElement('div');
+        item.className = 'grid-item';
+        const originIdx = q.originalIndex;
+        const isMistake = fileStore.mistakes.includes(originIdx);
+        const isCorrect = fileStore.corrects.includes(originIdx);
+
+        if (isMistake) item.classList.add('wrong');
+        else if (isCorrect) item.classList.add('correct');
+        else item.classList.add('unanswered');
+
+        if (displayData[currentIndex]?.originalIndex === originIdx) {
+            item.classList.add('current');
+        }
+
+        item.textContent = idx + 1;
+        item.onclick = () => {
+            if (toggleMistakes.checked) {
+                const targetIdx = displayData.findIndex(dq => dq.originalIndex === originIdx);
+                if (targetIdx > -1) {
+                    currentIndex = targetIdx;
+                    renderCard();
+                    overviewOverlay.style.display = 'none';
+                } else {
+                    alert('该题目不在当前筛选范围内（仅看错题）。');
+                }
+            } else {
+                currentIndex = idx;
+                renderCard();
+                overviewOverlay.style.display = 'none';
+            }
+        };
+        overviewGrid.appendChild(item);
+    });
 }
