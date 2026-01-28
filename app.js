@@ -28,6 +28,16 @@ const toggleMistakes = document.getElementById('toggle-mistakes');
 const btnStar = document.getElementById('btn-star');
 
 // --- Initialization ---
+let selectedModel = localStorage.getItem('SELECTED_MODEL') || 'gemini';
+const modelSelect = document.getElementById('model-select');
+if (modelSelect) {
+    modelSelect.value = selectedModel;
+    modelSelect.addEventListener('change', (e) => {
+        selectedModel = e.target.value;
+        localStorage.setItem('SELECTED_MODEL', selectedModel);
+    });
+}
+
 if (apiKey) apiKeyInput.value = apiKey;
 renderLibrary();
 
@@ -224,6 +234,13 @@ function filterData(isInitialLoad = false) {
     renderCard();
 }
 
+function findField(obj, symbols) {
+    if (!obj) return '';
+    const keys = Object.keys(obj);
+    const match = keys.find(k => symbols.some(s => k.trim().includes(s)));
+    return obj[match] || '';
+}
+
 function renderCard() {
     const q = displayData[currentIndex];
     if (!q) return;
@@ -240,15 +257,9 @@ function renderCard() {
         btnStar.textContent = fileStore.starred.includes(q.originalIndex) ? '★' : '☆';
     }
 
-    const findField = (prefixes) => {
-        const keys = Object.keys(q);
-        const match = keys.find(k => prefixes.some(p => k.trim().includes(p)));
-        return q[match];
-    };
-
-    document.getElementById('q-type').textContent = findField(['题型']) || '题目';
-    document.getElementById('q-text').textContent = findField(['题干']) || '无内容';
-    document.getElementById('q-answer').textContent = findField(['答案']) || '未设置';
+    document.getElementById('q-type').textContent = findField(q, ['题型']) || '题目';
+    document.getElementById('q-text').textContent = findField(q, ['题干']) || '无内容';
+    document.getElementById('q-answer').textContent = findField(q, ['答案']) || '未设置';
 
     const typeText = document.getElementById('q-type').textContent;
     isMulti = typeText.includes('多选') || typeText.includes('多项');
@@ -264,7 +275,7 @@ function renderCard() {
     const optionsList = document.getElementById('q-options');
     if (optionsList) {
         optionsList.innerHTML = '';
-        const optionsRaw = String(findField(['选项']) || '');
+        const optionsRaw = String(findField(q, ['选项']) || '');
         let options = optionsRaw.split(/\r?\n|;|；|\|/).filter(opt => opt.trim() !== '');
         if (options.length <= 1 && optionsRaw.length > 5) {
             const autoSplit = optionsRaw.split(/(?=[A-D][\.、\-\s：:\|])/).filter(opt => opt.trim());
@@ -419,6 +430,7 @@ function showResultDirectly(analysisText) {
     if (aiSection) {
         aiSection.style.display = 'block';
         aiContent.innerHTML = marked.parse(analysisText);
+        renderMath(aiContent);
     }
     const trigger = document.querySelector('.analyze-trigger');
     if (trigger) trigger.remove();
@@ -457,31 +469,64 @@ async function triggerAIAnalysis() {
 
     try {
         triggerBtn.disabled = true;
-        triggerBtn.textContent = '正在获取极简解析...';
+        triggerBtn.textContent = '正在获取分析...';
         aiSection.style.display = 'block';
         aiContent.innerHTML = '正在分析...';
 
-        const prompt = `你是教育专家。请对以下题目进行【极度精简】的解析（节省Token）：
-题干：${q['题干']}
-选项：${q['选项']}
-答案：${q['答案']}
-Markdown格式：1.逻辑(一句话) 2.记忆(口诀) 3.区分(1点)。`;
+        const prompt = `你是教育专家。请对以下题目进行【动态深度】解析：
+题干：${findField(q, ['题干'])}
+选项：${findField(q, ['选项'])}
+答案：${findField(q, ['答案'])}
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-        });
+指令目标：
+1. **智能适应**：请根据题目复杂度评估深度。如果是直观的常识或简单定义，请保持【极度精简】；如果涉及逻辑推导、计算、或极易混淆的干扰项，请务必【拆解透彻】，优先级为：讲清讲透 > 节省Token。
+2. **结构要求**（按需选用）：
+   - **核心逻辑**：解析正确项的推导过程或知识点。
+   - **易错/辨析**：仅在题目复杂或有陷阱时提供，对比干扰项。
+   - **记忆钩子**：提供精炼的口诀或联想。
+3. **格式规范**：若含数学公式、单位（Ω、μ等）或符号，必须使用标准的LaTeX格式包裹在$中，如$10^{-2}$、$\\Omega$。`;
 
+        let apiUrl, options;
+
+        if (selectedModel === 'gemini') {
+            apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${apiKey}`; // 升级到 gemini-pro 稳定性更好
+            options = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            };
+        } else if (selectedModel === 'qwen') {
+            apiUrl = `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions`;
+            options = {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`
+                },
+                body: JSON.stringify({
+                    model: 'qwen3-vl-flash',
+                    messages: [{ role: 'user', content: prompt }]
+                })
+            };
+        }
+
+        const response = await fetch(apiUrl, options);
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error ? result.error.message : 'API 错误');
+        if (!response.ok) throw new Error(result.error ? (result.error.message || result.error) : 'API 错误');
 
-        const analysis = result.candidates[0].content.parts[0].text;
+        let analysis = "";
+        if (selectedModel === 'gemini') {
+            analysis = result.candidates[0].content.parts[0].text;
+        } else if (selectedModel === 'qwen') {
+            analysis = result.choices[0].message.content;
+        }
+
         const fileStore = getFileStore(currentBankID);
         fileStore.analyses[q.originalIndex] = analysis;
         saveFileStore(currentBankID, fileStore);
 
         aiContent.innerHTML = marked.parse(analysis);
+        renderMath(aiContent);
         triggerBtn.remove();
     } catch (error) {
         aiContent.innerHTML = `<span style="color:#ef4444">失败: ${error.message}</span>`;
@@ -555,4 +600,18 @@ function renderOverview() {
         };
         overviewGrid.appendChild(item);
     });
+}
+
+function renderMath(el) {
+    if (typeof renderMathInElement === 'function') {
+        renderMathInElement(el, {
+            delimiters: [
+                { left: "$$", right: "$$", display: true },
+                { left: "$", right: "$", display: false },
+                { left: "\\(", right: "\\)", display: false },
+                { left: "\\[", right: "\\]", display: true }
+            ],
+            throwOnError: false
+        });
+    }
 }
